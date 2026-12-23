@@ -31,20 +31,19 @@ $(SRCMERGED) $(ONT)-base.owl $(ONT)-full.owl all_components: $(COMPONENTSDIR)/up
 
 ifeq ($(MIR),true)
 
-$(COMPONENTSDIR)/go.owl: component-download-go.owl
-	if [ $(COMP) = true ]; then if cmp -s $(TMPDIR)/component-download-go.owl.owl $(TMPDIR)/component-download-go.owl.tmp.owl ; then echo "Component identical."; \
-      else echo "Component is different, updating." &&\
-		cp $(TMPDIR)/component-download-go.owl.owl $(TMPDIR)/component-download-go.owl.tmp.owl &&\
-		$(ROBOT) reason -i $(TMPDIR)/component-download-go.owl.owl relax reduce annotate --ontology-iri $(ONTBASE)/$@ $(ANNOTATE_ONTOLOGY_VERSION) -o $@; fi; fi
+# Since ODK 1.7, download-component-X.owl writes $(TMPDIR)/download-component-X.owl
+# only when the upstream file changed, so the file's presence replaces the
+# old "Component identical" check.
+$(COMPONENTSDIR)/go.owl: download-component-go.owl
+	if [ $(COMP) = true ] && [ -f $(TMPDIR)/download-component-go.owl ]; then \
+		$(ROBOT) reason -i $(TMPDIR)/download-component-go.owl relax reduce annotate --ontology-iri $(ONTBASE)/$@ $(ANNOTATE_ONTOLOGY_VERSION) -o $@; fi
 
 .PRECIOUS: $(COMPONENTSDIR)/go.owl
 
-$(COMPONENTSDIR)/emapa.owl: component-download-emapa.owl
-	if [ $(COMP) = true ]; then if cmp -s $(TMPDIR)/component-download-emapa.owl.owl $(TMPDIR)/component-download-emapa.owl.tmp.owl ; then echo "Component identical."; \
-      else echo "Component is different, updating." &&\
-		cp $(TMPDIR)/component-download-emapa.owl.owl $(TMPDIR)/component-download-emapa.owl.tmp.owl &&\
-		$(ROBOT) query -i $(TMPDIR)/component-download-emapa.owl.owl --update ../sparql/inject-emapa-root.ru \
-		relax reduce annotate --ontology-iri $(ONTBASE)/$@ $(ANNOTATE_ONTOLOGY_VERSION) -o $@; fi; fi
+$(COMPONENTSDIR)/emapa.owl: download-component-emapa.owl
+	if [ $(COMP) = true ] && [ -f $(TMPDIR)/download-component-emapa.owl ]; then \
+		$(ROBOT) query -i $(TMPDIR)/download-component-emapa.owl --update ../sparql/inject-emapa-root.ru \
+		relax reduce annotate --ontology-iri $(ONTBASE)/$@ $(ANNOTATE_ONTOLOGY_VERSION) -o $@; fi
 
 endif # MIR=true
 
@@ -53,14 +52,18 @@ endif # MIR=true
 ################################################################
 
 # Capture versionIRI / versionInfo of each upstream by querying the
-# already-downloaded $(TMPDIR)/mirror-*.owl files. Produces:
+# mirrors ($(MIRRORDIR)/*.owl, except merged.owl) and the last download of
+# each component. Since ODK 1.7, $(TMPDIR)/download-component-X.owl only
+# exists after a run that found a new upstream file (odk-helper deletes it
+# otherwise), so each fresh download is kept as
+# $(TMPDIR)/upstream-component-X.owl and the manifest reads those. Produces:
 #   - $(ONT)-upstream-versions.tsv: human-readable manifest, shipped as
 #     a release asset.
 #   - $(COMPONENTSDIR)/upstream-versions.owl: a tiny RDF/XML component
 #     merged into phenio.owl, asserting one dcterms:source per upstream
 #     versionIRI on the phenio ontology IRI.
 #
-# The recipe globs $(TMPDIR)/mirror-*.owl at recipe-execution time. To make
+# The recipe globs these files at recipe-execution time. To make
 # that safe under parallel make (-j N) — where the TSV target would
 # otherwise run as a sibling of the mirror-producing targets and finish
 # before any mirror exists — we declare order-only prerequisites on the
@@ -71,11 +74,11 @@ endif # MIR=true
 # this very TSV).
 
 UPSTREAM_VERSIONS_SPARQL = $(SPARQLDIR)/get-upstream-version.sparql
-# We need each upstream's mirror-X .PHONY target to have run (so
-# $(TMPDIR)/mirror-*.owl files exist) before this recipe globs them.
-# `$(MIRRORDIR)/merged.owl` is the one parent-Makefile target that
-# transitively depends on every mirror via the `$(MIRRORDIR)/%.owl: mirror-%`
-# pattern rule, and (unlike $(IMPORT_FILES)) it doesn't cycle back through
+# We need each upstream's mirror to be built (so the $(MIRRORDIR)/*.owl
+# files exist) before this recipe globs them.
+# `$(MIRRORDIR)/merged.owl` is the one parent-Makefile target that depends
+# on every mirror (through $(ALL_MIRRORS)), and (unlike $(IMPORT_FILES))
+# it doesn't cycle back through
 # $(IMPORTSEED) → $(PRESEED) → $(SRCMERGED).
 UPSTREAM_VERSIONS_DEPS = $(MIRRORDIR)/merged.owl $(filter-out $(COMPONENTSDIR)/upstream-versions.owl,$(OTHER_SRC))
 
@@ -85,12 +88,17 @@ upstream_versions: $(ONT)-upstream-versions.tsv $(COMPONENTSDIR)/upstream-versio
 .PHONY: $(ONT)-upstream-versions.tsv
 $(ONT)-upstream-versions.tsv: $(UPSTREAM_VERSIONS_SPARQL) | $(UPSTREAM_VERSIONS_DEPS) $(TMPDIR)
 	@printf "source\tontologyIRI\tversionIRI\tversionInfo\n" > $@
-	@for f in $(TMPDIR)/mirror-*.owl $(TMPDIR)/component-download-*.owl.owl; do \
+	@for f in $(TMPDIR)/download-component-*.owl; do \
+	  [ -s "$$f" ] || continue; \
+	  keep=$(TMPDIR)/upstream-component-$${f#$(TMPDIR)/download-component-}; \
+	  ln -f "$$f" "$$keep" 2>/dev/null || cp -f "$$f" "$$keep"; \
+	done
+	@for f in $(filter-out $(MIRRORDIR)/merged.owl,$(wildcard $(MIRRORDIR)/*.owl)) $(TMPDIR)/upstream-component-*.owl; do \
 	  [ -s "$$f" ] || continue; \
 	  base=$$(basename "$$f"); \
 	  case "$$base" in \
-	    mirror-*) src=$${base#mirror-}; src=$${src%.owl} ;; \
-	    component-download-*) src=$${base#component-download-}; src=$${src%.owl.owl} ;; \
+	    upstream-component-*) src=$${base#upstream-component-}; src=$${src%.owl} ;; \
+	    *.owl) src=$${base%.owl} ;; \
 	    *) continue ;; \
 	  esac; \
 	  out=$(TMPDIR)/upstream-version-$$src.tsv; \
@@ -99,7 +107,7 @@ $(ONT)-upstream-versions.tsv: $(UPSTREAM_VERSIONS_SPARQL) | $(UPSTREAM_VERSIONS_
 	    | awk -v src="$$src" 'BEGIN{FS=OFS="\t"} \
 	        { for (i=1;i<=NF;i++) { sub(/^</,"",$$i); sub(/>$$/,"",$$i); \
 	                                sub(/^"/,"",$$i); sub(/"$$/,"",$$i) } } \
-	        $$1!="" {print src,$$1,$$2,$$3}' >> $@; \
+	        $$1!="" && $$1!~/^_:/ {print src,$$1,$$2,$$3}' >> $@; \
 	done
 	@# Pass through Mondo's own source-versions.tsv for transitive upstreams
 	@# (doid, ncit, omim, ordo, icd*) — keyed off the mondo versionIRI we
@@ -125,8 +133,8 @@ $(ONT)-upstream-versions.tsv: $(UPSTREAM_VERSIONS_SPARQL) | $(UPSTREAM_VERSIONS_
 	fi
 	@rows=$$(($$(wc -l < $@) - 1)); \
 	if [ $$rows -eq 0 ]; then \
-	  echo "ERROR: $@ produced zero data rows. Mirror files in $(TMPDIR) may not be ready." >&2; \
-	  ls -la $(TMPDIR)/mirror-*.owl 2>&1 >&2 || true; \
+	  echo "ERROR: $@ produced zero data rows. Mirror files in $(MIRRORDIR) may not be ready." >&2; \
+	  ls -la $(MIRRORDIR)/*.owl 2>&1 >&2 || true; \
 	  exit 1; \
 	fi; \
 	echo "$@: wrote $$rows upstream version row(s)"
@@ -169,14 +177,17 @@ $(TMPDIR)/ncbigene_dependencies.txt: $(ONTS_WITH_NCBIGENE_DATA)
 ../sparql/construct-ncbigene.sparql: ../sparql/construct-ncbigene.sparql.template $(TMPDIR)/ncbigene_dependencies.txt
 	@sed "/{{VALUES}}/r $(TMPDIR)/ncbigene_dependencies.txt" $< | sed '/{{VALUES}}/d' > $@
 
-mirror-ncbigene: | $(TMPDIR)
+# The gene mirrors are built from the Monarch ingest N-Triples instead of
+# $(OBOBASE). ODK's $(MIRRORDIR)/ncbigene.owl and $(MIRRORDIR)/hgnc.owl rules
+# turn these downloads into the mirrors.
+download-mirror-ncbigene: | $(TMPDIR)
 	curl -L https://github.com/monarch-initiative/ncbi-gene/releases/latest/download/ncbi_gene.nt.gz --create-dirs --retry 4 --max-time 400 | gzip -d > $(TMPDIR)/ncbigene-download.nt
 	$(MAKE) ../sparql/construct-ncbigene.sparql
-	arq --data=$(TMPDIR)/ncbigene-download.nt --query=../sparql/construct-ncbigene.sparql > $(TMPDIR)/mirror-ncbigene.owl
+	arq --data=$(TMPDIR)/ncbigene-download.nt --query=../sparql/construct-ncbigene.sparql > $(TMPDIR)/$@.owl
 
-mirror-hgnc: | $(TMPDIR)
+download-mirror-hgnc: | $(TMPDIR)
 	curl -L https://github.com/monarch-initiative/hgnc-ingest/releases/latest/download/hgnc_gene.nt.gz --create-dirs --retry 4 --max-time 400 | gzip -d > $(TMPDIR)/hgnc-download.nt && \
-	arq --data=$(TMPDIR)/hgnc-download.nt --query=../sparql/construct-hgnc.sparql > $(TMPDIR)/mirror-hgnc.owl
+	arq --data=$(TMPDIR)/hgnc-download.nt --query=../sparql/construct-hgnc.sparql > $(TMPDIR)/$@.owl
 
 endif
 
