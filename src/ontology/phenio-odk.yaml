@@ -3,7 +3,6 @@ title: "Phenomics Integrated Ontology"
 github_org: monarch-initiative
 repo: phenio
 public_release: github
-report_fail_on: none
 use_mappings: True
 manage_import_declarations: False
 release_artefacts:

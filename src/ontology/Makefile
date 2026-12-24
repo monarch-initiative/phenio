@@ -12,7 +12,7 @@
 
 
 # Fingerprint of the configuration file when this Makefile was last generated
-CONFIG_HASH               = 1aa18b3154e6a70cfa58e30d4510cb802b586838495fb6e62d060fe6c50f483c
+CONFIG_HASH               = e3fe7791af0bb519dd3d3aa772d4c4880fbe4609bb45de6d4139f9a8f31b8ca5
 
 # ----------------------------------------
 # Common variables
@@ -265,11 +265,15 @@ all_reports: custom_reports robot_reports
 $(REPORTDIR)/%-obo-report.tsv: % | $(REPORTDIR)
 	$(ROBOT) report --input $< $(REPORT_LABEL) $(REPORT_PROFILE_OPTS) \
 	                --fail-on $(REPORT_FAIL_ON) \
+	                --base-iri $(URIBASE)/PHENIO_ \
+	                --base-iri $(URIBASE)/phenio \
 	                --print 5 --output $@
 
 $(REPORTDIR)/$(SRC)-obo-report.tsv: $(SRCMERGED) | $(REPORTDIR)
 	$(ROBOT) report --input $< $(REPORT_LABEL) $(REPORT_PROFILE_OPTS) \
 	                --fail-on $(REPORT_FAIL_ON) \
+	                --base-iri $(URIBASE)/PHENIO_ \
+	                --base-iri $(URIBASE)/phenio \
 	                --print 5 --output $@
 
 # ROBOT OWL profile check
@@ -293,7 +297,7 @@ validate_profile_%: $(REPORTDIR)/validate_profile_owl2dl_%.txt
 # in files whose name is of the form NAME-violation.sparql. Adding the
 # NAME in the list below will enable the corresponding check.
 
-SPARQL_VALIDATION_CHECKS = owldef-self-reference iri-range label-with-iri multiple-replaced_by
+SPARQL_VALIDATION_CHECKS = owldef-self-reference iri-range label-with-iri multiple-replaced_by dc-properties
 
 sparql_test: $(SRCMERGED) | $(REPORTDIR)
 ifneq ($(SPARQL_VALIDATION_CHECKS),)
