@@ -2,7 +2,7 @@ id: phenio
 title: "Phenomics Integrated Ontology"
 github_org: monarch-initiative
 repo: phenio
-report_fail_on: none
+public_release: github
 use_mappings: True
 manage_import_declarations: False
 release_artefacts:
@@ -54,7 +54,6 @@ import_group:
     - <https://bioregistry.io/lipidmaps*>
     - <http://www.ncbi.nlm.nih.gov/gene/*>
   slme_individuals: exclude
-  mirror_max_time_download: 400
   products:
     - id: monochrom
       make_base: TRUE
@@ -74,11 +73,11 @@ import_group:
       base_iris:
         - http://purl.obolibrary.org/obo/SO_
     - id: bspo
-      use_base: TRUE
+      use_variant: base
       base_iris:
         - http://purl.obolibrary.org/obo/BSPO_
     - id: wbls
-      use_base: TRUE
+      use_variant: base
       base_iris:
         - http://purl.obolibrary.org/obo/WBls_
     - id: zfs
@@ -87,7 +86,7 @@ import_group:
       base_iris:
         - http://purl.obolibrary.org/obo/ZFS_
     - id: fbdv
-      use_base: TRUE
+      use_variant: base
       base_iris:
         - http://purl.obolibrary.org/obo/FBdv_
     - id: chebi
@@ -109,14 +108,14 @@ import_group:
       base_iris:
         - http://purl.obolibrary.org/obo/BFO_
     - id: ro
-      use_base: TRUE
+      use_variant: base
     - id: ncbitaxon-taxslim
       mirror_from: http://purl.obolibrary.org/obo/ncbitaxon/subsets/taxslim.owl
       make_base: TRUE
       base_iris:
         - http://purl.obolibrary.org/obo/NCBITaxon_
     - id: pato
-      use_base: TRUE
+      use_variant: base
     - id: mpath
       make_base: TRUE
       base_iris:
@@ -272,23 +271,21 @@ components:
 
 robot_java_args: '-Xmx30G'
 
-robot_report:
-  ensure_owl2dl_profile: FALSE
-  release_reports: True
-  fail_on: none
-  use_labels: False
-  custom_profile: False
-  report_on:
-    - edit
+robot:
+  report:
+    ensure_owl2dl_profile: FALSE
+    release_reports: True
+    fail_on: none
+    use_labels: False
+    custom_profile: False
+    report_on:
+      - edit
+  plugins:
+    - name: upheno
+      mirror_from: https://github.com/monarch-initiative/monarch-robot-plugins/releases/latest/download/monarch-robot-extensions.jar
 
 documentation:
   documentation_system: mkdocs
 
 workflows:
   - docs
-
-robot_plugins:
-  plugins:
-    - name: upheno
-      mirror_from: https://github.com/monarch-initiative/monarch-robot-plugins/releases/latest/download/monarch-robot-extensions.jar
-
